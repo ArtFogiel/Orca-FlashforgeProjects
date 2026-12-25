@@ -68,6 +68,7 @@ namespace UndoRedo {
 namespace GUI {
 class SyncAmsInfoDialog;
 class MainFrame;
+struct ParkedProject;
 class ConfigOptionsGroup;
 class ObjectSettings;
 class ObjectLayers;
@@ -339,6 +340,13 @@ public:
     // BBS: save & backup
     void load_project(wxString const & filename = "", wxString const & originfile = "-");
     int save_project(bool saveAs = false);
+    // Project tabs: set the current project aside, and bring one back. No questions asked, so
+    // changes that are neither saved nor parked are lost.
+    bool park_project(ParkedProject &state);
+    bool resume_project(const ParkedProject &state);
+    void start_blank_project();
+    // Makes the current project count as having unsaved changes.
+    void mark_unsaved();
     //BBS download project by project id
     void import_model_id(wxString download_info);
     void download_project(const wxString& project_id);
@@ -949,6 +957,7 @@ public:
     void              reset_check_status() { m_check_status = 0; }
 
     bool is_loading_project() const { return m_loading_project; }
+    bool is_resuming_project() const { return m_resuming_project; }
 
 private:
     struct priv;
@@ -966,6 +975,7 @@ private:
     bool m_exported_file { false };
     bool skip_thumbnail_invalid { false };
     bool m_loading_project { false };
+    bool m_resuming_project { false };
     bool m_new_project_and_check_state{false};
     std::string m_preview_only_filename;
     int m_valid_plates_count { 0 };

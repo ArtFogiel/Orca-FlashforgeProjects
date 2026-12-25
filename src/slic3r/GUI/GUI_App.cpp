@@ -1089,6 +1089,8 @@ void GUI_App::post_init()
 
     plater_->trigger_restore_project(1);
     //#endif
+    if (is_editor() && mainframe->project_tabs())
+        mainframe->project_tabs()->recover_orphans();
 
     //BBS: remove GCodeViewer as seperate APP logic
     /*if (this->init_params->start_as_gcodeviewer) {

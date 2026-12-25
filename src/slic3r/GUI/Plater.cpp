@@ -139,6 +139,7 @@
 #include "PresetComboBoxes.hpp"
 #include "MsgDialog.hpp"
 #include "ProjectDirtyStateManager.hpp"
+#include "ProjectTabs.hpp"
 #include "Gizmos/GLGizmoSimplify.hpp" // create suggestion notification
 #include "Gizmos/GLGizmoSVG.hpp" // Drop SVG file
 #include "Gizmos/GizmoObjectManipulation.hpp"
@@ -8666,7 +8667,8 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
                         }
 
                         auto choise = wxGetApp().app_config->get("no_warn_when_modified_gcodes");
-                        if (choise.empty() || choise != "true") {
+                        // A project coming back from its tab was already checked when it was opened.
+                        if (!q->is_resuming_project() && (choise.empty() || choise != "true")) {
                             // BBS: first validate the printer
                             // validate the system profiles
                             std::set<std::string> modified_gcodes;
@@ -9776,7 +9778,7 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
     //    q->model().stl_design_country = "";
     //}
 
-    if (tolal_model_count <= 0 && !q->m_exported_file) {
+    if (tolal_model_count <= 0 && !q->m_exported_file && !q->is_resuming_project()) {
         dlg.Hide();
         if (!is_user_cancel) {
             MessageDialog msg(wxGetApp().mainframe, _L("The file does not contain any geometry data."), _L("Warning"), wxYES | wxICON_WARNING);
@@ -12980,6 +12982,17 @@ void Plater::priv::on_action_publish(wxCommandEvent &event)
     }
 }
 
+// Preselects the printer the project is assigned to, and explains when that is not possible.
+static void apply_project_printer(SendToPrinterDialog &dlg)
+{
+    const ProjectTabBar *tabs = wxGetApp().mainframe->project_tabs();
+    dlg.set_preferred_machine(tabs ? tabs->active_printer_serial() : std::string());
+    const wxString problem = tabs ? tabs->active_printer_problem() : wxString();
+    if (!problem.empty())
+        MessageDialog(wxGetApp().mainframe, problem + "\n\n" + _L("You can choose another printer in the next step."),
+                      _L("Assigned printer"), wxOK | wxICON_WARNING).ShowModal();
+}
+
 void Plater::priv::on_action_print_plate(SimpleEvent&)
 {
     if (q != nullptr) {
@@ -12988,6 +13001,7 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
 #if 1
     if (!m_send_to_sdcard_dlg) m_send_to_sdcard_dlg = new SendToPrinterDialog(q);
     m_send_to_sdcard_dlg->prepare(partplate_list.get_curr_plate_index(), true);
+    apply_project_printer(*m_send_to_sdcard_dlg);
 	m_send_to_sdcard_dlg->ShowModal();
     //record_start_print_preset("print_plate");
 #else
@@ -13074,6 +13088,7 @@ void Plater::priv::on_action_send_to_printer(bool isall)
     } else {
         m_send_to_sdcard_dlg->prepare(partplate_list.get_curr_plate_index(), false);
     }
+    apply_project_printer(*m_send_to_sdcard_dlg);
 	m_send_to_sdcard_dlg->ShowModal();
 }
 
@@ -13589,6 +13604,8 @@ void Plater::priv::set_project_name(const wxString& project_name)
     wxGetApp().mainframe->SetTitle(m_project_name + " - " + get_app_display_name());
     wxGetApp().mainframe->topbar()->SetTitle(m_project_name);
 #endif
+    if (ProjectTabBar *tabs = wxGetApp().mainframe->project_tabs())
+        tabs->refresh_active();
 }
 
 void Plater::priv::update_title_dirty_status()
@@ -13609,6 +13626,8 @@ void Plater::priv::update_title_dirty_status()
     wxGetApp().mainframe->SetTitle(title + " - " + get_app_display_name());
     wxGetApp().mainframe->topbar()->SetTitle(title);
 #endif
+    if (ProjectTabBar *tabs = wxGetApp().mainframe->project_tabs())
+        tabs->refresh_active();
 }
 
 void Plater::priv::set_project_filename(const wxString& filename)
@@ -15058,6 +15077,124 @@ int Plater::save_project(bool saveAs)
 
     update_title_dirty_status();
     return wxID_YES;
+}
+
+// Project tabs --------------------------------------------------------------------------------
+
+static void discard_preset_changes()
+{
+    PresetBundle &bundle = *wxGetApp().preset_bundle;
+    bundle.printers.discard_current_changes();
+    bundle.prints.discard_current_changes();
+    bundle.filaments.discard_current_changes();
+}
+
+bool Plater::park_project(ParkedProject &state)
+{
+    state.name  = get_project_name();
+    state.plate = p->partplate_list.get_curr_plate_index();
+
+    if (m_only_gcode || m_exported_file) {
+        // Nothing to edit, the source file is all there is.
+        state.kind     = m_only_gcode ? ParkedProject::Kind::Gcode : ParkedProject::Kind::GcodeThreeMf;
+        state.filename = m_only_gcode ? m_last_loaded_gcode : from_u8(m_3mf_path);
+        state.dirty    = false;
+        return true;
+    }
+
+    // Closing a gizmo may still write to the model (painting, for one).
+    p->view3D->get_canvas3d()->reset_all_gizmos();
+
+    state.kind         = ParkedProject::Kind::Project;
+    state.filename     = get_project_filename(".3mf");
+    state.object_count = p->model.objects.size();
+    state.dirty        = !p->model.objects.empty() && (is_project_dirty() || !up_to_date(false, false));
+
+    // Silence: do not make the snapshot the file name of the project.
+    if (export_3mf(state.snapshot, SaveStrategy::SplitModel | SaveStrategy::ShareMesh | SaveStrategy::Silence) < 0)
+        return false;
+    boost::system::error_code ec;
+    return fs::exists(state.snapshot, ec) && fs::file_size(state.snapshot, ec) > 0;
+}
+
+void Plater::start_blank_project()
+{
+    p->m_worker.cancel_all();
+    discard_preset_changes();
+    new_project(true, false);
+}
+
+void Plater::mark_unsaved()
+{
+    Slic3r::put_other_changes();
+    p->dirty_state.update_from_undo_redo_stack(true);
+    update_title_dirty_status();
+}
+
+bool Plater::resume_project(const ParkedProject &state)
+{
+    if (m_loading_project)
+        return false;
+
+    // What is on the plater now has been parked or given up: drop it without asking.
+    start_blank_project();
+
+    if (state.kind == ParkedProject::Kind::Gcode) {
+        m_last_loaded_gcode.clear();
+        load_gcode(state.filename);
+        return m_only_gcode;
+    }
+    if (state.kind == ParkedProject::Kind::GcodeThreeMf) {
+        load_project(state.filename, "<silence>");
+        return m_exported_file;
+    }
+
+    m_loading_project = m_resuming_project = true;
+    ScopeGuard loading_guard([this]() { m_loading_project = m_resuming_project = false; });
+
+    get_notification_manager()->clear_all();
+    {
+        Plater::TakeSnapshot snapshot(this, "Load Project", UndoRedo::SnapshotType::ProjectSeparator);
+        load_files(std::vector<fs::path>{ state.snapshot }, LoadStrategy::LoadModel | LoadStrategy::LoadConfig | LoadStrategy::Silence);
+    }
+    if (p->model.objects.size() != state.object_count) {
+        BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << ": expected " << state.object_count << " objects, got " << p->model.objects.size();
+        return false;
+    }
+
+    reset_project_dirty_initial_presets();
+    sidebar().reset_multicolor_import_filament_slots();
+    wxGetApp().preset_bundle->export_selections(*wxGetApp().app_config);
+
+    if (state.filename.empty())
+        p->set_project_name(state.name);
+    else
+        p->set_project_filename(state.filename);
+    update_project_dirty_from_presets();
+
+    if (state.plate > 0 && state.plate < p->partplate_list.get_plate_count())
+        select_plate(state.plate);
+    p->select_view("topfront");
+    p->camera.requires_zoom_to_plate = REQUIRES_ZOOM_TO_ALL_PLATE;
+    wxGetApp().mainframe->select_tab(MainFrame::tp3DEditor);
+    enable_sidebar(true);
+
+    // Objects read from a project file are not added to the crash backup by themselves, which then
+    // refers to meshes that do not exist.
+    for (ModelObject *object : p->model.objects)
+        Slic3r::save_object_mesh(*object);
+    wxGetApp().app_config->update_last_backup_dir(model().get_backup_path());
+    up_to_date(true, false);
+    up_to_date(true, true);
+    if (state.dirty) {
+        mark_unsaved();
+        Slic3r::backup_soon();
+    } else
+        update_title_dirty_status();
+
+    wxGetApp().params_panel()->switch_to_object_if_has_object_configs();
+    sidebar().set_flushing_volume_warning(is_flush_config_modified());
+    return true;
 }
 
 //BBS import model by model id

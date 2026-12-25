@@ -1,0 +1,71 @@
+# Windows build for a personal fork: starts when the multi-project branch is pushed. Download the
+# result from the run's page in the Actions tab.
+# FlashNetwork.dll (login, sending, device page) is closed source and not part of this repository.
+# Copy it from an installed Flash Studio of the same version next to flash-studio.exe.
+name: Windows portable
+
+on:
+  push:
+    branches: [multi-project]
+  workflow_dispatch:
+
+concurrency:
+  group: windows-portable-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Restore dependencies
+        id: deps
+        uses: actions/cache/restore@v5
+        with:
+          path: deps/build/OrcaSlicer_dep
+          key: windows-portable-deps-${{ hashFiles('deps/**') }}
+
+      - uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: "~4.3.0"
+
+      - uses: microsoft/setup-msbuild@v3
+
+      - name: Build dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        shell: cmd
+        run: |
+          choco install strawberryperl -y
+          call build_release_vs.bat deps
+
+      # Saved right away, so that a failing app build does not cost the dependencies again.
+      - name: Save dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: deps/build/OrcaSlicer_dep
+          key: windows-portable-deps-${{ hashFiles('deps/**') }}
+
+      - name: Build Flash Studio
+        shell: cmd
+        run: call build_release_vs.bat slicer
+
+      - name: Find the installed files
+        id: out
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem build -Recurse -Filter flash-studio.exe |
+            Where-Object { Test-Path (Join-Path $_.DirectoryName 'resources') } | Select-Object -First 1
+          if (-not $exe) { throw 'flash-studio.exe with its resources folder was not found' }
+          "dir=$($exe.DirectoryName)" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: FlashStudio_project_tabs_portable
+          path: ${{ steps.out.outputs.dir }}
+          if-no-files-found: error

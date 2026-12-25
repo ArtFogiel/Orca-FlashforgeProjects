@@ -306,6 +306,8 @@ private:
 
     std::vector<MaterialMapWgt*>        m_materialMapItems;
     std::map<std::string, MachineItem::MachineData> m_machineListMap;
+    std::string                                         m_preferred_serial;
+    MachineItem*                                        preferred_machine_item() const;
     std::map<com_id_t, MachineInfo>     m_machineInfoMap;
     std::vector<MachineItem*>           m_machineItemList;
     std::shared_ptr<MultiSend>          m_multiSend;
@@ -319,6 +321,9 @@ private:
 public:
 	SendToPrinterDialog(Plater* plater = nullptr);
     ~SendToPrinterDialog();
+
+    // Serial number of the printer to preselect. Empty: no preference.
+    void set_preferred_machine(const std::string &serial) { m_preferred_serial = serial; }
 
     bool Show(bool show);
     void on_rename_click(wxCommandEvent& event);

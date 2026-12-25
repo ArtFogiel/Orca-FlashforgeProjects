@@ -540,6 +540,10 @@ MainFrame::MainFrame()
      sizer->Add(panel_topbar, 0, wxEXPAND);
 #endif // __WINDOWS__
 
+    if (wxGetApp().is_editor()) {
+        m_project_tabs = new ProjectTabBar(this);
+        sizer->Add(m_project_tabs, 0, wxEXPAND);
+    }
 
     sizer->Add(m_main_sizer, 1, wxEXPAND);
     SetSizerAndFit(sizer);
@@ -616,15 +620,26 @@ MainFrame::MainFrame()
             return wxGetApp().check_and_save_current_preset_changes(_L("Application is closing"), _L("Closing Application while some presets are modified."));
         };
 
+        // The projects in the other tabs come first, each one is shown before asking about it.
+        if (event.CanVeto() && m_project_tabs && !m_project_tabs->confirm_close_parked()) {
+            m_project_tabs->close_cancelled();
+            event.Veto();
+            return;
+        }
+
         // BBS: close save project
         int result;
         if (event.CanVeto() && ((result = m_plater->close_with_confirm(check)) == wxID_CANCEL)) {
             event.Veto();
+            if (m_project_tabs)
+                m_project_tabs->close_cancelled();
             BOOST_LOG_TRIVIAL(info) << __FUNCTION__<< "cancelled by close_with_confirm selection";
             return;
         }
         if (event.CanVeto() && !wxGetApp().check_print_host_queue()) {
             event.Veto();
+            if (m_project_tabs)
+                m_project_tabs->close_cancelled();
             return;
         }
 
@@ -647,6 +662,10 @@ MainFrame::MainFrame()
         MarkdownTip::ExitTip();
         // Prevent queued selection/UI refresh work from running as normal during reset.
         wxGetApp().set_closing(true);
+
+        // A forced close (session end) asked nothing, so leave the parked projects for recovery.
+        if (m_project_tabs && event.CanVeto())
+            m_project_tabs->discard_all();
 
         m_plater->reset();
         this->shutdown();
@@ -738,6 +757,11 @@ MainFrame::MainFrame()
             }
             return;}
 #endif
+        if (m_project_tabs && evt.RawControlDown() && !evt.AltDown() && evt.GetKeyCode() == WXK_TAB) {
+            const bool backwards = evt.ShiftDown();
+            CallAfter([this, backwards]() { m_project_tabs->activate_next(backwards); });
+            return;
+        }
         if (evt.CmdDown() && evt.GetKeyCode() == 'R') { if (m_slice_enable) { wxGetApp().plater()->update(true, true); wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_SLICE_PLATE)); this->m_tabpanel->SetSelection(tpPreview); } return; }
         if (evt.CmdDown() && evt.ShiftDown() && evt.GetKeyCode() == 'G') {
             m_plater->apply_background_progress();
@@ -1277,7 +1301,8 @@ void MainFrame::update_filament_tab_ui()
 
 void MainFrame::update_title()
 {
-    return;
+    if (m_project_tabs)
+        m_project_tabs->refresh_active();
 }
 
 void MainFrame::show_publish_button(bool show)
@@ -2652,6 +2677,8 @@ void MainFrame::on_dpi_changed(const wxRect& suggested_rect)
     // BBS
     m_topbar->Rescale();
 #endif
+    if (m_project_tabs)
+        m_project_tabs->rescale();
 
     m_tabpanel->Rescale();
 

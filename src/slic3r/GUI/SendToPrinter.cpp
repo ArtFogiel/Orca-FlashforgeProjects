@@ -1580,6 +1580,9 @@ void SendToPrinterDialog::set_first_machine_filaments(bool only_unselected /*= f
         }
     }
     if (!selected_machine) {
+        // The project belongs to a printer that is not available: leave the choice to the user.
+        if (!m_preferred_serial.empty())
+            return;
         selected_machine = m_machineItemList.front();
     }
     com_id_t comId = selected_machine->data().comId;
@@ -2082,6 +2085,16 @@ void SendToPrinterDialog::redirect_window()
     }
 }
 
+MachineItem* SendToPrinterDialog::preferred_machine_item() const
+{
+    const auto machine = m_machineListMap.find(m_preferred_serial);
+    if (machine != m_machineListMap.end())
+        for (MachineItem *item : m_machineItemList)
+            if (item->data().comId == machine->second.comId)
+                return item;
+    return nullptr;
+}
+
 void SendToPrinterDialog::update_machine_item_select_mode(bool isChecked)
 {
     m_selectAll->SetValue(false);
@@ -2092,14 +2105,22 @@ void SendToPrinterDialog::update_machine_item_select_mode(bool isChecked)
         item->SetSelectMode(select_mode);
     }
     if (select_mode == MachineItem::Radio && !m_machineItemList.empty()) {
-        m_machineItemList.front()->SetRadio(true);
+        // Never fall back to an arbitrary printer when the project is assigned to a certain one.
+        MachineItem *selected = m_preferred_serial.empty() ? m_machineItemList.front() : preferred_machine_item();
+        for (auto item : m_machineItemList)
+            item->SetRadio(item == selected);
+        const com_id_t comId = selected ? selected->data().comId : ComInvalidId;
         for (auto &item : m_materialMapItems) {
-            com_id_t comId = m_machineItemList.front()->data().comId;
             if (comId != item->getComId()) {
                 item->resetSlot();
                 item->setComId(comId);
             }
         }
+    }
+    if (select_mode == MachineItem::Check && !m_preferred_serial.empty()) {
+        MachineItem *preferred = preferred_machine_item();
+        for (auto item : m_machineItemList)
+            item->SetChecked(item == preferred);
     }
     updateSendButtonState();
     m_machinePanel->Layout();

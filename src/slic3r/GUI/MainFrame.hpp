@@ -33,6 +33,7 @@
 
 // BBS
 #include "BBLTopbar.hpp"
+#include "ProjectTabs.hpp"
 #include "PrinterWebView.hpp"
 #include "calib_dlg.hpp"
 #include "MultiMachinePage.hpp"
@@ -300,6 +301,7 @@ public:
 
     // BBS
     BBLTopbar* topbar() { return m_topbar; }
+    ProjectTabBar* project_tabs() { return m_project_tabs; }
 
     // for cali to update tab when save new preset
     void update_filament_tab_ui();
@@ -419,6 +421,7 @@ public:
 
     // BBS. Replace title bar and menu bar with top bar.
     BBLTopbar*            m_topbar{ nullptr };
+    ProjectTabBar*        m_project_tabs{ nullptr };
     PrintHostQueueDialog* printhost_queue_dlg() { return m_printhost_queue_dlg; }
     Plater*               m_plater { nullptr };
     //BBS: GUI refactor
