@@ -1,4 +1,5 @@
 #include "MainFrame.hpp"
+#include "FilamentRolls.hpp"
 
 #include <wx/panel.h>
 #include <wx/notebook.h>
@@ -542,6 +543,7 @@ MainFrame::MainFrame()
 
     if (wxGetApp().is_editor()) {
         m_project_tabs = new ProjectTabBar(this);
+        FilamentRolls::inst().start();
         sizer->Add(m_project_tabs, 0, wxEXPAND);
     }
 

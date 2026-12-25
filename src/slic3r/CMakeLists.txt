@@ -636,6 +636,10 @@ set(SLIC3R_GUI_SOURCES
     GUI/ProgressStatusBar.cpp
     GUI/ProgressStatusBar.hpp
     GUI/Project.cpp
+    GUI/FilamentRolls.cpp
+    GUI/FilamentRolls.hpp
+    GUI/FilamentTracker.cpp
+    GUI/FilamentTracker.hpp
     GUI/ProjectTabs.cpp
     GUI/ProjectTabs.hpp
     GUI/ProjectDirtyStateManager.cpp

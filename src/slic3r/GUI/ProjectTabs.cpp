@@ -17,6 +17,7 @@
 #include "libslic3r/Utils.hpp"
 
 #include "FFUtils.hpp"
+#include "FilamentRolls.hpp"
 #include "FlashForge/MultiComMgr.hpp"
 #include "GLCanvas3D.hpp"
 #include "GUI.hpp"
@@ -723,7 +724,7 @@ void ProjectTabBar::layout_tabs(std::vector<TabRects> &tabs, wxRect &plus) const
     const int    h       = GetClientSize().y;
     const int    plus_w  = FromDIP(34);
     const int    n       = int(session().tabs.size());
-    const int    avail   = GetClientSize().x - plus_w;
+    const int    avail   = rolls_rect().x - plus_w;
     const int    w       = std::max(FromDIP(60), std::min(FromDIP(220), avail / std::max(1, n)));
     const int    close_w = FromDIP(20);
     int          x       = 0;
@@ -735,7 +736,19 @@ void ProjectTabBar::layout_tabs(std::vector<TabRects> &tabs, wxRect &plus) const
         r.printer = wxRect(x, h / 2, w - close_w - FromDIP(6), h - h / 2);
         tabs.push_back(r);
     }
-    plus = wxRect(std::min(x, GetClientSize().x - plus_w), 0, plus_w, h);
+    plus = wxRect(std::min(x, avail), 0, plus_w, h);
+}
+
+static wxString rolls_label()
+{
+    const size_t unread = FilamentRolls::inst().unread();
+    return unread == 0 ? _L("Filament rolls") : _L("Filament rolls") + wxString::Format(" (%d)", int(unread));
+}
+
+wxRect ProjectTabBar::rolls_rect() const
+{
+    const int w = GetTextExtent(rolls_label()).x + FromDIP(28);
+    return wxRect(GetClientSize().x - w, 0, w, GetClientSize().y);
 }
 
 int ProjectTabBar::hit_tab(const wxPoint &pos) const
@@ -743,7 +756,7 @@ int ProjectTabBar::hit_tab(const wxPoint &pos) const
     std::vector<TabRects> tabs;
     wxRect                plus;
     layout_tabs(tabs, plus);
-    if (plus.Contains(pos))
+    if (plus.Contains(pos) || rolls_rect().Contains(pos))
         return -1;
     for (size_t i = 0; i < tabs.size(); ++i)
         if (tabs[i].tab.Contains(pos))
@@ -809,6 +822,14 @@ void ProjectTabBar::on_paint(wxPaintEvent &)
     dc.SetPen(wxPen(plus.Contains(m_mouse) ? text : faint, FromDIP(1)));
     dc.DrawLine(m.x - arm, m.y, m.x + arm + 1, m.y);
     dc.DrawLine(m.x, m.y - arm, m.x, m.y + arm + 1);
+    const wxRect rolls = rolls_rect();
+    dc.SetPen(*wxTRANSPARENT_PEN);
+    dc.SetBrush(wxBrush(bar));
+    dc.DrawRectangle(rolls);
+    dc.SetFont(title_font);
+    dc.SetTextForeground(FilamentRolls::inst().unread() > 0 ? wxColour("#D01B1B") : rolls.Contains(m_mouse) ? wxColour("#00A0E9") : text);
+    dc.DrawLabel(rolls_label(), rolls, wxALIGN_CENTER);
+
     dc.SetPen(wxPen(line));
     dc.DrawLine(0, GetClientSize().y - 1, GetClientSize().x, GetClientSize().y - 1);
 }
@@ -819,6 +840,10 @@ void ProjectTabBar::on_left_down(wxMouseEvent &evt)
     wxRect                plus;
     layout_tabs(tabs, plus);
     const wxPoint pos = evt.GetPosition();
+    if (rolls_rect().Contains(pos)) {
+        CallAfter([]() { FilamentRolls::inst().show_dialog(); });
+        return;
+    }
     if (plus.Contains(pos)) {
         CallAfter([this]() { new_tab(); });
         return;
@@ -854,7 +879,7 @@ void ProjectTabBar::on_motion(wxMouseEvent &evt)
     const int idx = hit_tab(m_mouse);
     if (idx != m_tooltip_tab) {
         m_tooltip_tab = idx;
-        SetToolTip(idx >= 0 ? tab_title(idx) + "\n" + tab_printer(idx) : _L("New project"));
+        SetToolTip(idx >= 0 ? tab_title(idx) + "\n" + tab_printer(idx) : wxString());
     }
     Refresh();
     evt.Skip();

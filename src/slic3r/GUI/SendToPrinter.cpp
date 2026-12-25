@@ -1,4 +1,5 @@
 #include "SendToPrinter.hpp"
+#include "FilamentRolls.hpp"
 #include <algorithm>
 #include <boost/filesystem.hpp>
 #include "I18N.hpp"
@@ -2297,7 +2298,17 @@ void SendToPrinterDialog::onSendClicked(wxCommandEvent& event)
             sendGcodeData.materialMappings.push_back(m_materialMapItems[i]->getMaterialMapping());
         }
     }
+    FilamentTracker::Usage filamentUsage;
+    if (PartPlate *plate = m_plater->get_partplate_list().get_curr_plate())
+        filamentUsage = FilamentRolls::plate_usage(*plate, sendGcodeData.useMatlStation, sendGcodeData.materialMappings);
+    if (m_send_and_print && !FilamentRolls::inst().confirm_enough(this, com_ids, filamentUsage)) {
+        m_is_in_sending_mode = false;
+        update_user_machine_list();
+        return;
+    }
     int ret = m_multiSend->send_to_printer(m_print_plate_idx, com_ids, sendGcodeData);
+    if (ret)
+        FilamentRolls::inst().file_sent(com_ids, sendGcodeData.gcodeDstName, filamentUsage, m_send_and_print);
     if (!ret) {
         m_is_in_sending_mode = false;
         update_user_machine_list();

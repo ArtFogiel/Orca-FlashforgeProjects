@@ -1,4 +1,5 @@
 #include "SingleDeviceState.hpp"
+#include "slic3r/GUI/FilamentRolls.hpp"
 #include "slic3r/GUI/I18N.hpp"
 #include "slic3r/GUI/BitmapCache.hpp"
 #include "slic3r/GUI/GUI.hpp"
@@ -3941,8 +3942,14 @@ void SingleDeviceState::onFileListPrintBtnClicked(wxMouseEvent& event)
     if (printDevLocalFileDlg.ShowModal(jobData) != wxID_OK) {
         return;
     }
+    const FilamentTracker::Usage filamentUsage = FilamentRolls::file_usage(gcodeData, jobData.useMatlStation, jobData.materialMappings);
+    if (!FilamentRolls::inst().confirm_enough(wxGetApp().mainframe, { m_cur_id }, filamentUsage)) {
+        return;
+    }
     ComStartJob* startJob = new ComStartJob(jobData);
-    Slic3r::GUI::MultiComMgr::inst()->putCommand(m_cur_id, startJob);
+    if (Slic3r::GUI::MultiComMgr::inst()->putCommand(m_cur_id, startJob)) {
+        FilamentRolls::inst().file_sent({ m_cur_id }, jobData.fileName, filamentUsage, true);
+    }
     m_printBtn->Enable(false);
     m_refreshBtn->Enable(false);
 }

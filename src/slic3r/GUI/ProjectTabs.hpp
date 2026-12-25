@@ -98,6 +98,7 @@ private:
     void                    fill_printer_menu(wxMenu &menu, size_t idx);
 
     void                    layout_tabs(std::vector<TabRects> &tabs, wxRect &plus) const;
+    wxRect                  rolls_rect() const;
     int                     hit_tab(const wxPoint &pos) const;
     wxString                tab_title(size_t idx) const;
     wxString                tab_printer(size_t idx) const;
