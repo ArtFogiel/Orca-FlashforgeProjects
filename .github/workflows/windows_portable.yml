@@ -46,10 +46,12 @@ jobs:
       # Saved right away, so that a failing app build does not cost the dependencies again.
       - name: Save dependencies
         if: steps.deps.outputs.cache-hit != 'true'
+        continue-on-error: true
         uses: actions/cache/save@v5
         with:
           path: deps/build/OrcaSlicer_dep
-          key: windows-portable-deps-${{ hashFiles('deps/**') }}
+          # Not hashFiles() again: deps/ now holds the build tree, which is too big to hash.
+          key: ${{ steps.deps.outputs.cache-primary-key }}
 
       - name: Build Flash Studio
         shell: cmd
