@@ -1,7 +1,7 @@
 # Windows build for a personal fork: starts when the multi-project branch is pushed. Download the
 # result from the run's page in the Actions tab.
 # FlashNetwork.dll (login, sending, device page) is closed source and not part of this repository.
-# Copy it from an installed Flash Studio of the same version next to flash-studio.exe.
+# Copy it from an installed Flash Studio of the same version next to "flash studio.exe".
 name: Windows portable
 
 on:
@@ -57,17 +57,47 @@ jobs:
         shell: cmd
         run: call build_release_vs.bat slicer
 
-      - name: Find the installed files
-        id: out
+      - name: Check the installed files
         shell: pwsh
         run: |
-          $exe = Get-ChildItem build -Recurse -Filter flash-studio.exe |
-            Where-Object { Test-Path (Join-Path $_.DirectoryName 'resources') } | Select-Object -First 1
-          if (-not $exe) { throw 'flash-studio.exe with its resources folder was not found' }
-          "dir=$($exe.DirectoryName)" >> $env:GITHUB_OUTPUT
+          foreach ($f in 'flash studio.exe', 'Orca-Flashforge.dll', 'resources/profiles') {
+            if (-not (Test-Path "build/Orca-Flashforge/$f")) {
+              Get-ChildItem build/Orca-Flashforge | Select-Object Name, Length
+              throw "$f was not installed"
+            }
+          }
 
       - uses: actions/upload-artifact@v7
         with:
           name: FlashStudio_project_tabs_portable
-          path: ${{ steps.out.outputs.dir }}
+          path: build/Orca-Flashforge
           if-no-files-found: error
+
+      # Only shows whether the program starts. The runner has no printers and no FlashNetwork.dll.
+      - name: Start it once
+        id: start
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$PWD/build/Orca-Flashforge/flash studio.exe" -PassThru
+          Start-Sleep -Seconds 60
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD/start.png")
+          Get-Process | Where-Object MainWindowTitle | Select-Object Name, MainWindowTitle | Format-Table -AutoSize
+          Get-ChildItem "$env:APPDATA/Orca-Flashforge/log" -ErrorAction SilentlyContinue |
+            ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 40 }
+          $p.Refresh()
+          if ($p.HasExited) { throw "The program closed by itself, exit code $($p.ExitCode)" }
+          'START-TEST: still running after 60 seconds'
+          Stop-Process -Id $p.Id -Force
+
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.start.outcome != 'skipped'
+        continue-on-error: true
+        with:
+          name: start_screenshot
+          path: start.png
